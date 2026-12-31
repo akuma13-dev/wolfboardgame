@@ -1,0 +1,1508 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Werewolf — Pembagi Peran Real-Time</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Cinzel for gothic touch -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind Custom Config -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Cinzel', 'serif'],
+                    },
+                    colors: {
+                        midnight: {
+                            950: '#070a12',
+                            900: '#0f1626',
+                            800: '#182238',
+                            700: '#253352',
+                        },
+                        moon: {
+                            400: '#facc15',
+                            500: '#eab308',
+                            glow: 'rgba(250, 204, 21, 0.2)',
+                        },
+                        blood: {
+                            500: '#e11d48',
+                            600: '#be123c',
+                            900: '#4c0519',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Latar belakang langit malam bergradien */
+        body {
+            background: radial-gradient(circle at 50% 0%, #1e2942 0%, #0b101d 55%, #060911 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Animasi bintang/kabut halus */
+        .moon-glow {
+            box-shadow: 0 0 60px 15px rgba(250, 204, 21, 0.12), inset 0 0 20px rgba(255, 255, 255, 0.15);
+        }
+
+        /* 3D Card Flip Styles */
+        .perspective-1000 {
+            perspective: 1000px;
+        }
+        .transform-style-3d {
+            transform-style: preserve-3d;
+        }
+        .backface-hidden {
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+        }
+        .rotate-y-180 {
+            transform: rotateY(180deg);
+        }
+        .card-inner {
+            transition: transform 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        /* Efek tombol sentuh */
+        .btn-press:active {
+            transform: scale(0.97);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0b101d;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #253352;
+            border-radius: 9999px;
+        }
+
+        /* Animasi denyut halus untuk status menunggu */
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse-slow {
+            animation: pulse-slow 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+    </style>
+</head>
+<body class="text-slate-100 antialiased flex flex-col">
+
+    <!-- Notifikasi Toast / Message Box (Pengganti alert) -->
+    <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Modal Konfirmasi Custom (Pengganti confirm) -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="bg-midnight-900 border border-midnight-700 rounded-2xl max-w-sm w-full p-6 shadow-2xl transform transition-all">
+            <h3 id="confirm-title" class="font-serif text-xl font-bold text-moon-400 mb-2">Konfirmasi</h3>
+            <p id="confirm-message" class="text-slate-300 text-sm mb-6 leading-relaxed">Apakah Anda yakin ingin melanjutkan?</p>
+            <div class="flex gap-3 justify-end">
+                <button id="confirm-cancel-btn" class="px-4 py-2.5 rounded-xl bg-midnight-800 hover:bg-midnight-700 text-slate-200 text-sm font-medium transition btn-press">
+                    Batal
+                </button>
+                <button id="confirm-ok-btn" class="px-4 py-2.5 rounded-xl bg-blood-600 hover:bg-blood-500 text-white text-sm font-semibold transition shadow-lg shadow-blood-900/50 btn-press">
+                    Ya, Lanjutkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-midnight-950/90 backdrop-blur-sm">
+        <div class="w-12 h-12 border-4 border-moon-400/20 border-t-moon-400 rounded-full animate-spin mb-4"></div>
+        <p id="loading-text" class="text-moon-400 font-medium text-sm tracking-wide">Menghubungkan ke server...</p>
+    </div>
+
+    <!-- Container Utama -->
+    <main class="flex-1 w-full max-w-lg mx-auto px-4 py-6 flex flex-col">
+
+        <!-- Header Branding -->
+        <header class="text-center mb-6 relative">
+            <div class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-gradient-to-br from-amber-200 via-moon-400 to-amber-600 moon-glow mb-3">
+                <span class="text-3xl filter drop-shadow">🐺</span>
+            </div>
+            <h1 class="font-serif text-3xl sm:text-4xl font-extrabold tracking-wider text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-moon-400 to-amber-600">
+                WEREWOLF
+            </h1>
+            <p class="text-xs sm:text-sm text-slate-400 mt-1 tracking-wide">
+                Pembagi &amp; Pemilih Peran Real-Time
+            </p>
+        </header>
+
+        <!-- ==================== VIEW 1: BERANDA (HOME) ==================== -->
+        <section id="view-home" class="flex-1 flex flex-col justify-center gap-4">
+            <div class="bg-midnight-900/80 backdrop-blur-md border border-midnight-700/80 rounded-3xl p-6 shadow-2xl">
+                <h2 class="text-lg font-semibold text-white mb-1">Selamat Datang di Desa</h2>
+                <p class="text-slate-400 text-sm mb-6 leading-relaxed">
+                    Pilih peranmu sebagai Host (Moderator) untuk membuat room, atau masuk sebagai Pemain dengan kode room.
+                </p>
+
+                <!-- Tombol Buat Room (Host) -->
+                <button id="btn-create-room" class="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-midnight-950 font-bold text-base shadow-lg shadow-amber-900/30 transition flex items-center justify-center gap-2.5 btn-press mb-4">
+                    <span class="text-xl">👑</span>
+                    <span>Buat Room (Host / Moderator)</span>
+                </button>
+
+                <div class="relative flex py-2 items-center mb-4">
+                    <div class="flex-grow border-t border-midnight-700"></div>
+                    <span class="flex-shrink mx-3 text-xs text-slate-500 uppercase tracking-widest">Atau Gabung</span>
+                    <div class="flex-grow border-t border-midnight-700"></div>
+                </div>
+
+                <!-- Form Gabung Room (Pemain) -->
+                <form id="form-join-room" class="space-y-3.5">
+                    <div>
+                        <label for="input-room-code" class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Kode Room (5 Karakter)</label>
+                        <input id="input-room-code" type="text" maxlength="6" placeholder="Contoh: A7K9P" autocomplete="off"
+                            class="w-full px-4 py-3.5 rounded-xl bg-midnight-950/90 border border-midnight-700 focus:border-moon-400 focus:ring-2 focus:ring-moon-400/20 text-white text-center font-mono text-xl uppercase tracking-[0.25em] placeholder:text-slate-600 placeholder:tracking-normal placeholder:font-sans placeholder:text-sm outline-none transition">
+                    </div>
+                    <div>
+                        <label for="input-player-name" class="block text-xs font-medium text-slate-300 mb-1.5 ml-1">Nama Pemain</label>
+                        <input id="input-player-name" type="text" maxlength="20" placeholder="Masukkan nama panggilanmu" autocomplete="off"
+                            class="w-full px-4 py-3.5 rounded-xl bg-midnight-950/90 border border-midnight-700 focus:border-moon-400 focus:ring-2 focus:ring-moon-400/20 text-white text-base placeholder:text-slate-600 outline-none transition">
+                    </div>
+                    <button type="submit" id="btn-join-room" class="w-full py-3.5 px-5 rounded-2xl bg-midnight-800 hover:bg-midnight-700 border border-midnight-700 hover:border-moon-400/50 text-white font-semibold text-base transition flex items-center justify-center gap-2 btn-press">
+                        <span>🎭</span>
+                        <span>Gabung Room (Pemain)</span>
+                    </button>
+                </form>
+
+                <!-- Tombol Cepat Coba UI Pemain (Demo) -->
+                <button type="button" id="btn-demo-player" class="w-full mt-3 py-2.5 px-4 rounded-xl bg-indigo-950/60 hover:bg-indigo-900/70 border border-indigo-500/30 text-indigo-300 text-xs font-medium transition flex items-center justify-center gap-2 btn-press">
+                    <span>🧪</span>
+                    <span>Coba UI Pemain (Mode Demo / Langsung Test)</span>
+                </button>
+            </div>
+
+            <p id="auth-status-text" class="text-center text-xs text-slate-500 mt-2">Menyiapkan koneksi...</p>
+        </section>
+
+        <!-- ==================== VIEW 2: HOST DASHBOARD ==================== -->
+        <section id="view-host" class="hidden flex-col gap-5 pb-10">
+            <!-- Bar Info Room & Salin Kode -->
+            <div class="bg-midnight-900/90 border border-midnight-700 rounded-3xl p-5 shadow-xl relative overflow-hidden">
+                <div class="absolute -right-8 -top-8 w-28 h-28 bg-moon-400/10 rounded-full blur-2xl pointer-events-none"></div>
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <div>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-moon-400 border border-moon-400/25">
+                            👑 Mode Host / Moderator
+                        </span>
+                    </div>
+                    <button id="btn-host-leave" class="text-xs text-slate-400 hover:text-blood-500 transition px-2 py-1 rounded-lg">
+                        Keluar
+                    </button>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 bg-midnight-950/90 border border-midnight-700/80 rounded-2xl p-3.5">
+                    <div>
+                        <p class="text-[11px] text-slate-400 uppercase tracking-wider font-medium">Kode Room</p>
+                        <p id="host-room-code" class="font-mono text-3xl sm:text-4xl font-bold text-moon-400 tracking-[0.2em] select-all">-----</p>
+                    </div>
+                    <button id="btn-copy-code" class="px-4 py-3 rounded-xl bg-midnight-800 hover:bg-midnight-700 border border-midnight-600 text-slate-100 text-sm font-medium flex items-center gap-2 transition btn-press shrink-0">
+                        <span>📋</span>
+                        <span>Salin</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- PANEL HOST SAAT LOBBY (Pengaturan Role & Daftar Pemain) -->
+            <div id="host-lobby-panel" class="flex flex-col gap-5">
+                <!-- Status & Validasi Jumlah Pemain vs Role -->
+                <div class="bg-midnight-900/90 border border-midnight-700 rounded-3xl p-5 shadow-xl">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-semibold text-base text-white flex items-center gap-2">
+                            <span>⚙️</span> Komposisi Peran
+                        </h3>
+                        <div class="flex items-center gap-2">
+                            <span id="host-role-count-badge" class="px-3 py-1 rounded-full text-xs font-bold bg-midnight-800 text-moon-400 border border-midnight-700">
+                                0 Role / 0 Pemain
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Pesan Peringatan Validasi -->
+                    <div id="host-validation-alert" class="mb-4 p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-200">
+                        <span class="text-sm leading-none">⚠️</span>
+                        <span id="host-validation-text">Atur jumlah role agar sama dengan jumlah pemain yang bergabung.</span>
+                    </div>
+
+                    <!-- Daftar Role dengan tombol +/- -->
+                    <div id="host-roles-list" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                        <!-- Di-render lewat JS -->
+                    </div>
+                </div>
+
+                <!-- Daftar Pemain di Lobby -->
+                <div class="bg-midnight-900/90 border border-midnight-700 rounded-3xl p-5 shadow-xl">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-semibold text-base text-white flex items-center gap-2">
+                            <span>👥</span> Pemain Bergabung (<span id="host-players-count">0</span>)
+                        </h3>
+                        <span class="text-[11px] text-emerald-400 flex items-center gap-1">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Live
+                        </span>
+                    </div>
+                    <div id="host-players-list" class="space-y-2">
+                        <!-- Di-render lewat JS -->
+                    </div>
+                </div>
+
+                <!-- Tombol Mulai Permainan -->
+                <button id="btn-start-game" disabled
+                    class="w-full py-4 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 disabled:from-midnight-800 disabled:to-midnight-800 disabled:text-slate-500 disabled:border disabled:border-midnight-700 text-white font-bold text-lg shadow-xl transition flex items-center justify-center gap-2.5 btn-press">
+                    <span>🚀</span>
+                    <span>Mulai Permainan (Pick Role)</span>
+                </button>
+            </div>
+
+            <!-- PANEL HOST SAAT GAME BERJALAN (Kontrol Moderator) -->
+            <div id="host-moderator-panel" class="hidden flex-col gap-5">
+                <div class="bg-midnight-900/90 border border-midnight-700 rounded-3xl p-5 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h3 class="font-semibold text-base text-white flex items-center gap-2">
+                                <span>🛡️</span> Panel Moderator
+                            </h3>
+                            <p id="host-pick-progress" class="text-xs text-slate-400 mt-0.5">0 dari 0 pemain telah mengambil kartu</p>
+                        </div>
+                        <button id="btn-toggle-reveal-all" class="px-3.5 py-2 rounded-xl bg-midnight-800 hover:bg-midnight-700 border border-midnight-600 text-xs font-semibold text-moon-400 flex items-center gap-1.5 transition btn-press">
+                            <span id="reveal-all-icon">👁️</span>
+                            <span id="reveal-all-text">Tampilkan Peran</span>
+                        </button>
+                    </div>
+
+                    <div id="host-moderator-list" class="space-y-2.5">
+                        <!-- Daftar pemain & perannya di-render lewat JS -->
+                    </div>
+                </div>
+
+                <!-- Aksi Host: Ronde Baru & Tutup Room -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button id="btn-reroll-game" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-midnight-950 font-bold text-sm shadow-lg transition flex items-center justify-center gap-2 btn-press">
+                        <span>🔄</span>
+                        <span>Acak Ulang / Ronde Baru</span>
+                    </button>
+                    <button id="btn-reset-room" class="py-3.5 px-4 rounded-2xl bg-blood-900/80 hover:bg-blood-600 border border-blood-600/50 text-blood-200 hover:text-white font-semibold text-sm transition flex items-center justify-center gap-2 btn-press">
+                        <span>🗑️</span>
+                        <span>Tutup / Hapus Room</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== VIEW 3: PEMAIN (PLAYER) ==================== -->
+        <section id="view-player" class="hidden flex-col gap-5 flex-1 pb-10">
+            <!-- Header Info Pemain -->
+            <div class="bg-midnight-900/90 border border-midnight-700 rounded-2xl px-4 py-3 flex items-center justify-between shadow-lg">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-full bg-midnight-800 border border-moon-400/30 flex items-center justify-center text-sm shrink-0">
+                        🎭
+                    </div>
+                    <div class="min-w-0">
+                        <p id="player-display-name" class="font-semibold text-sm text-white truncate">Pemain</p>
+                        <p class="text-[11px] text-slate-400">Room: <span id="player-room-code" class="font-mono text-moon-400 font-bold">-----</span></p>
+                    </div>
+                </div>
+                <button id="btn-player-leave" class="text-xs text-slate-400 hover:text-blood-500 px-2.5 py-1.5 rounded-lg bg-midnight-800/60 transition">
+                    Keluar
+                </button>
+            </div>
+
+            <!-- SUB-VIEW 3A: LOBBY MENUNGGU HOST -->
+            <div id="player-lobby-panel" class="flex-1 flex flex-col gap-5">
+                <div class="bg-midnight-900/80 border border-midnight-700 rounded-3xl p-6 text-center shadow-xl">
+                    <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-midnight-800 border border-moon-400/30 flex items-center justify-center text-3xl animate-pulse-slow">
+                        ⏳
+                    </div>
+                    <h2 class="font-serif text-xl font-bold text-moon-400 mb-1">Menunggu Host...</h2>
+                    <p class="text-slate-400 text-sm leading-relaxed">
+                        Host sedang menyiapkan komposisi peran. Layar pemilihan kartu akan muncul otomatis saat permainan dimulai.
+                    </p>
+                </div>
+
+                <div class="bg-midnight-900/80 border border-midnight-700 rounded-3xl p-5 shadow-xl">
+                    <h3 class="text-sm font-semibold text-slate-200 mb-3 flex items-center justify-between">
+                        <span>👥 Pemain di Lobby</span>
+                        <span id="player-lobby-count" class="text-xs px-2 py-0.5 rounded-full bg-midnight-800 text-moon-400">0</span>
+                    </h3>
+                    <div id="player-lobby-list" class="grid grid-cols-2 gap-2">
+                        <!-- Di-render lewat JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 3B: FASE PICK ROLE (KARTU TERTUTUP) -->
+            <div id="player-picking-panel" class="hidden flex-col gap-4">
+                <div class="text-center mb-1">
+                    <h2 class="font-serif text-2xl font-bold text-moon-400">Pilih Kartumu!</h2>
+                    <p class="text-xs sm:text-sm text-slate-300 mt-1">
+                        Sentuh salah satu kartu tertutup di bawah secara cepat.
+                    </p>
+                </div>
+
+                <!-- Grid Kartu Tertutup -->
+                <div id="player-cards-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                    <!-- Kartu-kartu di-render lewat JS -->
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 3C: PERAN SUDAH DIDAPATKAN (3D FLIP CARD + ANTI INTIP) -->
+            <div id="player-role-panel" class="hidden flex-col items-center gap-5 flex-1 justify-center">
+                <div class="text-center">
+                    <span class="inline-block px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 mb-2">
+                        ✓ Kartu Berhasil Diklaim
+                    </span>
+                    <p id="role-privacy-hint" class="text-xs text-slate-400">Pastikan tidak ada pemain lain yang mengintip layarmu.</p>
+                </div>
+
+                <!-- 3D Flip Card Container -->
+                <div id="my-role-card-wrapper" class="perspective-1000 w-full max-w-[300px] h-[390px] cursor-pointer select-none">
+                    <div id="my-role-card-inner" class="card-inner relative w-full h-full transform-style-3d">
+                        
+                        <!-- SISI BELAKANG (Saat disembunyikan / anti-intip) -->
+                        <div class="backface-hidden absolute inset-0 rounded-3xl bg-gradient-to-br from-midnight-800 via-midnight-900 to-midnight-950 border-2 border-moon-400/50 shadow-2xl flex flex-col items-center justify-center p-6 text-center">
+                            <div class="w-20 h-20 rounded-full bg-midnight-800 border border-moon-400/30 flex items-center justify-center text-4xl mb-4 shadow-inner">
+                                🌙
+                            </div>
+                            <h3 class="font-serif text-xl font-bold text-moon-400 mb-2">KARTU TERTUTUP</h3>
+                            <p class="text-xs text-slate-400 leading-relaxed">
+                                Peranmu disembunyikan agar aman dari intipan pemain sebelah.
+                            </p>
+                            <span class="mt-6 px-4 py-2 rounded-xl bg-midnight-800 border border-midnight-700 text-xs font-medium text-slate-200">
+                                Ketuk kartu untuk melihat lagi
+                            </span>
+                        </div>
+
+                        <!-- SISI DEPAN (Detail Role) -->
+                        <div id="role-card-front" class="backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-gradient-to-b from-midnight-800 to-midnight-950 border-2 border-amber-400/70 shadow-2xl flex flex-col items-center justify-between p-6 text-center">
+                            <div class="w-full flex justify-between items-center">
+                                <span id="role-team-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-slate-700 text-white">
+                                    TIM
+                                </span>
+                                <span class="text-xs text-slate-400 font-mono">WEREWOLF</span>
+                            </div>
+
+                            <div class="flex flex-col items-center my-2">
+                                <div id="role-icon-box" class="w-24 h-24 rounded-full bg-midnight-900/90 border-2 border-amber-400/40 flex items-center justify-center text-5xl mb-3 shadow-lg">
+                                    🐺
+                                </div>
+                                <h2 id="role-name-text" class="font-serif text-2xl font-extrabold text-white tracking-wide">
+                                    Werewolf
+                                </h2>
+                            </div>
+
+                            <div class="bg-midnight-950/80 border border-midnight-700/80 rounded-2xl p-3.5 w-full">
+                                <p id="role-desc-text" class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                                    Deskripsi singkat kemampuan peran.
+                                </p>
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- Tombol Sembunyikan / Lihat Role -->
+                <button id="btn-toggle-my-role" class="w-full max-w-[300px] py-3.5 px-5 rounded-2xl bg-midnight-800 hover:bg-midnight-700 border border-midnight-600 text-white font-semibold text-sm shadow-lg transition flex items-center justify-center gap-2 btn-press">
+                    <span id="toggle-my-role-icon">🙈</span>
+                    <span id="toggle-my-role-text">Tutup / Sembunyikan Role</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Footer Kecil -->
+    <footer class="text-center py-3 text-[11px] text-slate-600">
+        Werewolf Boardgame Companion • Real-Time Multi-Device
+    </footer>
+
+    <!-- Firebase SDK & Logika Aplikasi -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            getDoc,
+            setDoc,
+            updateDoc,
+            deleteDoc,
+            onSnapshot,
+            runTransaction
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ============================================================
+        // 1. DEFINISI PERAN (ROLES) WEREWOLF
+        // ============================================================
+        const ROLES_DATA = {
+            werewolf: {
+                id: 'werewolf',
+                name: 'Werewolf',
+                subName: 'Serigala',
+                icon: '🐺',
+                team: 'Serigala',
+                teamBadgeClass: 'bg-blood-600/30 text-blood-200 border border-blood-500/50',
+                cardBorderClass: 'border-blood-500/80',
+                desc: 'Setiap malam, bangun bersama sesama Serigala dan pilih satu warga desa untuk dimangsa. Menang jika jumlah Serigala menyamai atau melebihi Warga.'
+            },
+            villager: {
+                id: 'villager',
+                name: 'Villager',
+                subName: 'Warga Desa',
+                icon: '🧑‍🌾',
+                team: 'Warga',
+                teamBadgeClass: 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50',
+                cardBorderClass: 'border-emerald-500/70',
+                desc: 'Tidak memiliki kekuatan khusus di malam hari. Gunakan intuisi, diskusi, dan voting di siang hari untuk menemukan dan mengeliminasi semua Werewolf.'
+            },
+            seer: {
+                id: 'seer',
+                name: 'Seer',
+                subName: 'Penerawang',
+                icon: '🔮',
+                team: 'Warga',
+                teamBadgeClass: 'bg-indigo-600/30 text-indigo-200 border border-indigo-500/50',
+                cardBorderClass: 'border-indigo-400/80',
+                desc: 'Setiap malam, kamu bisa menerawang satu pemain untuk mengetahui apakah dia termasuk tim Serigala atau bukan.'
+            },
+            doctor: {
+                id: 'doctor',
+                name: 'Doctor',
+                subName: 'Dokter / Penjaga',
+                icon: '🛡️',
+                team: 'Warga',
+                teamBadgeClass: 'bg-cyan-600/30 text-cyan-200 border border-cyan-500/50',
+                cardBorderClass: 'border-cyan-400/80',
+                desc: 'Setiap malam, pilih satu pemain (boleh dirimu sendiri) untuk dilindungi agar selamat dari serangan Werewolf.'
+            },
+            hunter: {
+                id: 'hunter',
+                name: 'Hunter',
+                subName: 'Pemburu',
+                icon: '🏹',
+                team: 'Warga',
+                teamBadgeClass: 'bg-amber-600/30 text-amber-200 border border-amber-500/50',
+                cardBorderClass: 'border-amber-400/80',
+                desc: 'Jika kamu terbunuh atau tereliminasi, kamu dapat langsung menembak mati satu pemain lain sebagai balasan terakhir.'
+            },
+            witch: {
+                id: 'witch',
+                name: 'Witch',
+                subName: 'Penyihir',
+                icon: '🧙‍♀️',
+                team: 'Warga',
+                teamBadgeClass: 'bg-purple-600/30 text-purple-200 border border-purple-500/50',
+                cardBorderClass: 'border-purple-400/80',
+                desc: 'Memiliki 2 ramuan sekali pakai: 1 ramuan penyembuh untuk menyelamatkan korban malam dan 1 ramuan racun untuk membunuh satu pemain.'
+            },
+            cupid: {
+                id: 'cupid',
+                name: 'Cupid',
+                subName: 'Dewi Cinta',
+                icon: '💘',
+                team: 'Warga',
+                teamBadgeClass: 'bg-pink-600/30 text-pink-200 border border-pink-500/50',
+                cardBorderClass: 'border-pink-400/80',
+                desc: 'Di malam pertama, pasangkan 2 pemain menjadi sepasang kekasih. Jika salah satu mati, pasangannya akan ikut mati karena patah hati.'
+            },
+            mayor: {
+                id: 'mayor',
+                name: 'Mayor',
+                subName: 'Kepala Desa',
+                icon: '🎖️',
+                team: 'Warga',
+                teamBadgeClass: 'bg-yellow-600/30 text-yellow-200 border border-yellow-500/50',
+                cardBorderClass: 'border-yellow-400/80',
+                desc: 'Pemimpin desa yang terhormat. Suaramu saat voting di siang hari bernilai 2 suara (ganda) saat kamu membuka identitas.'
+            },
+            tanner: {
+                id: 'tanner',
+                name: 'Tanner',
+                subName: 'Warga Putus Asa',
+                icon: '🎭',
+                team: 'Netral',
+                teamBadgeClass: 'bg-slate-600/50 text-slate-200 border border-slate-400/50',
+                cardBorderClass: 'border-slate-400/80',
+                desc: 'Kamu membenci hidupmu sendiri. Kamu menang sendirian jika warga desa berhasil tertipu dan menggantungmu di siang hari.'
+            }
+        };
+
+        const ROLE_ORDER = ['werewolf', 'villager', 'seer', 'doctor', 'hunter', 'witch', 'cupid', 'mayor', 'tanner'];
+
+        // ============================================================
+        // 2. INISIALISASI FIREBASE & STATE APLIKASI
+        // ============================================================
+        // 👉 UNTUK DEPLOY KE VERCEL:
+        // Tempelkan objek firebaseConfig dari Firebase Console kamu di bawah ini.
+        // (Project Settings -> Your Apps -> Web App -> firebaseConfig)
+        const YOUR_FIREBASE_CONFIG = {
+            apiKey: "GANTI_DENGAN_API_KEY_KAMU",
+            authDomain: "GANTI_DENGAN_PROJECT_ID.firebaseapp.com",
+            projectId: "GANTI_DENGAN_PROJECT_ID",
+            storageBucket: "GANTI_DENGAN_PROJECT_ID.appspot.com",
+            messagingSenderId: "GANTI_DENGAN_SENDER_ID",
+            appId: "GANTI_DENGAN_APP_ID"
+        };
+
+        const isCustomConfigReady = YOUR_FIREBASE_CONFIG.apiKey && !YOUR_FIREBASE_CONFIG.apiKey.startsWith('GANTI_');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'werewolf-vercel-app';
+        const firebaseConfig = isCustomConfigReady
+            ? YOUR_FIREBASE_CONFIG
+            : (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
+
+        let app, db, auth;
+        let currentUser = null;
+        let currentRoomCode = null;
+        let currentRole = null; // 'host' atau 'player'
+        let currentPlayerName = '';
+        let roomUnsubscribe = null;
+        let currentRoomData = null;
+        let isLocalMode = false;
+
+        // State UI Lokal
+        let hostRevealAll = false;
+        let myCardFlipped = true; // true = menampilkan role (sisi depan)
+
+        // Referensi DOM
+        const views = {
+            home: document.getElementById('view-home'),
+            host: document.getElementById('view-host'),
+            player: document.getElementById('view-player'),
+        };
+
+        // Helper Firestore Path sesuai aturan strict path
+        function getRoomDocRef(code) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'werewolf_rooms', code.toUpperCase());
+        }
+
+        // ============================================================
+        // 3. HELPER UI (Toast, Confirm Modal, Loading, Switch View)
+        // ============================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                info: 'bg-midnight-800 border-midnight-600 text-slate-100',
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+                error: 'bg-blood-900/95 border-blood-500/60 text-blood-100',
+                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-200'
+            };
+            const icons = { info: 'ℹ️', success: '✅', error: '❌', warning: '⚠️' };
+
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl border shadow-2xl text-sm font-medium flex items-center gap-2.5 backdrop-blur-md transition-all duration-300 translate-y-[-10px] opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span class="shrink-0">${icons[type] || 'ℹ️'}</span><span>${message}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-[-10px]', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-[-10px]');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        function showConfirm(title, message) {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('confirm-modal');
+                document.getElementById('confirm-title').textContent = title;
+                document.getElementById('confirm-message').textContent = message;
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+
+                const cleanup = (result) => {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                    okBtn.removeEventListener('click', onOk);
+                    cancelBtn.removeEventListener('click', onCancel);
+                    resolve(result);
+                };
+
+                const okBtn = document.getElementById('confirm-ok-btn');
+                const cancelBtn = document.getElementById('confirm-cancel-btn');
+                const onOk = () => cleanup(true);
+                const onCancel = () => cleanup(false);
+
+                okBtn.addEventListener('click', onOk);
+                cancelBtn.addEventListener('click', onCancel);
+            });
+        }
+
+        function setLoading(isLoading, text = 'Memproses...') {
+            const overlay = document.getElementById('loading-overlay');
+            document.getElementById('loading-text').textContent = text;
+            if (isLoading) {
+                overlay.classList.remove('hidden');
+                overlay.classList.add('flex');
+            } else {
+                overlay.classList.add('hidden');
+                overlay.classList.remove('flex');
+            }
+        }
+
+        function switchView(viewName) {
+            Object.values(views).forEach(v => {
+                v.classList.add('hidden');
+                v.classList.remove('flex');
+            });
+            if (views[viewName]) {
+                views[viewName].classList.remove('hidden');
+                views[viewName].classList.add('flex');
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 5; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        function shuffleArray(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // Copy to clipboard kompatibel iFrame
+        function copyToClipboard(text) {
+            try {
+                const tempInput = document.createElement('input');
+                tempInput.value = text;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                tempInput.setSelectionRange(0, 99999);
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast(`Kode room "${text}" berhasil disalin!`, 'success');
+            } catch (err) {
+                showToast('Gagal menyalin kode room.', 'error');
+            }
+        }
+
+        // ============================================================
+        // 4. AUTENTIKASI FIREBASE
+        // ============================================================
+        async function initAuth() {
+            const statusText = document.getElementById('auth-status-text');
+            if (!firebaseConfig) {
+                statusText.textContent = '⚠️ Konfigurasi database belum tersedia.';
+                statusText.className = 'text-center text-xs text-blood-500 mt-2';
+                return;
+            }
+
+            try {
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    const cred = await signInWithCustomToken(auth, __initial_auth_token);
+                    currentUser = cred.user;
+                } else {
+                    const cred = await signInAnonymously(auth);
+                    currentUser = cred.user;
+                }
+
+                statusText.textContent = '● Terhubung secara real-time';
+                statusText.className = 'text-center text-xs text-emerald-400 mt-2';
+            } catch (error) {
+                console.error('Auth error:', error);
+                statusText.textContent = 'Gagal terhubung ke server.';
+                statusText.className = 'text-center text-xs text-blood-500 mt-2';
+                showToast('Gagal menginisialisasi koneksi server.', 'error');
+            }
+        }
+
+        // ============================================================
+        // 5. LOGIKA HOST (BUAT ROOM, ATUR ROLE, START, MODERATOR)
+        // ============================================================
+        async function handleCreateRoom() {
+            if (!currentUser && !isLocalMode) {
+                showToast('Koneksi belum siap, tunggu sebentar...', 'warning');
+                return;
+            }
+
+            setLoading(true, 'Membuat room baru...');
+            try {
+                const roomCode = generateRoomCode();
+                const docRef = getRoomDocRef(roomCode);
+
+                const initialRoomData = {
+                    roomCode,
+                    hostId: currentUser ? currentUser.uid : 'local-host',
+                    status: 'lobby', // 'lobby' | 'picking'
+                    createdAt: Date.now(),
+                    roleConfig: {
+                        werewolf: 1,
+                        villager: 2,
+                        seer: 1,
+                        doctor: 1,
+                        hunter: 0,
+                        witch: 0,
+                        cupid: 0,
+                        mayor: 0,
+                        tanner: 0
+                    },
+                    players: {}, // { [uid]: { id, name, joinedAt, claimedCardIndex } }
+                    cards: []    // [{ index, roleId, claimedBy, claimedByName }]
+                };
+
+                try {
+                    await setDoc(docRef, initialRoomData);
+                    isLocalMode = false;
+                    currentRoomCode = roomCode;
+                    currentRole = 'host';
+                    hostRevealAll = false;
+                    subscribeToRoom(roomCode);
+                } catch (fsErr) {
+                    if (fsErr.code === 'permission-denied') {
+                        // Fallback otomatis ke mode lokal jika Firestore memblokir izin
+                        isLocalMode = true;
+                        currentRoomCode = roomCode;
+                        currentRole = 'host';
+                        hostRevealAll = false;
+                        currentRoomData = initialRoomData;
+                        localStorage.setItem('ww_room_' + roomCode, JSON.stringify(initialRoomData));
+                        renderHostView(currentRoomData);
+                        showToast('Mode Lokal aktif (izin Firestore dibatasi).', 'warning');
+                    } else {
+                        throw fsErr;
+                    }
+                }
+
+                switchView('host');
+                if (!isLocalMode) {
+                    showToast(`Room ${roomCode} berhasil dibuat!`, 'success');
+                }
+            } catch (error) {
+                console.error('Create room error:', error);
+                showToast('Gagal membuat room. Coba lagi.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function updateRoleCount(roleId, delta) {
+            if (!currentUser || !currentRoomCode || !currentRoomData) return;
+            const currentCount = currentRoomData.roleConfig?.[roleId] || 0;
+            const newCount = Math.max(0, Math.min(20, currentCount + delta));
+            if (newCount === currentCount) return;
+
+            try {
+                await updateDoc(getRoomDocRef(currentRoomCode), {
+                    [`roleConfig.${roleId}`]: newCount
+                });
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal mengubah jumlah role.', 'error');
+            }
+        }
+
+        async function kickPlayer(playerId, playerName) {
+            const confirmed = await showConfirm('Keluarkan Pemain', `Keluarkan "${playerName}" dari room ini?`);
+            if (!confirmed) return;
+
+            try {
+                const updatedPlayers = { ...(currentRoomData.players || {}) };
+                delete updatedPlayers[playerId];
+                await updateDoc(getRoomDocRef(currentRoomCode), {
+                    players: updatedPlayers
+                });
+                showToast(`${playerName} dikeluarkan dari room.`, 'info');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal mengeluarkan pemain.', 'error');
+            }
+        }
+
+        async function handleStartGame() {
+            if (!currentRoomData) return;
+            const players = Object.values(currentRoomData.players || {});
+            const roleConfig = currentRoomData.roleConfig || {};
+
+            const rolePool = [];
+            ROLE_ORDER.forEach(roleId => {
+                const count = roleConfig[roleId] || 0;
+                for (let i = 0; i < count; i++) {
+                    rolePool.push(roleId);
+                }
+            });
+
+            if (players.length === 0) {
+                showToast('Belum ada pemain yang bergabung!', 'warning');
+                return;
+            }
+            if (rolePool.length !== players.length) {
+                showToast(`Jumlah role (${rolePool.length}) harus sama dengan jumlah pemain (${players.length})!`, 'warning');
+                return;
+            }
+
+            setLoading(true, 'Mengacak & membagikan kartu...');
+            try {
+                const shuffled = shuffleArray(rolePool);
+                const cards = shuffled.map((roleId, idx) => ({
+                    index: idx,
+                    roleId,
+                    claimedBy: null,
+                    claimedByName: null
+                }));
+
+                // Reset klaim kartu pada semua pemain
+                const resetPlayers = {};
+                players.forEach(p => {
+                    resetPlayers[p.id] = {
+                        ...p,
+                        claimedCardIndex: null
+                    };
+                });
+
+                await updateDoc(getRoomDocRef(currentRoomCode), {
+                    status: 'picking',
+                    cards,
+                    players: resetPlayers,
+                    startedAt: Date.now()
+                });
+
+                hostRevealAll = false;
+                showToast('Permainan dimulai! Pemain sedang memilih kartu.', 'success');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal memulai permainan.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        async function handleRerollGame() {
+            const confirmed = await showConfirm(
+                'Acak Ulang / Ronde Baru',
+                'Semua kartu yang sudah diambil pemain akan direset dan diacak ulang. Lanjutkan ke ronde baru?'
+            );
+            if (!confirmed) return;
+
+            await handleStartGame();
+        }
+
+        async function handleResetOrCloseRoom() {
+            const confirmed = await showConfirm(
+                'Tutup / Hapus Room',
+                'Room ini akan dihapus secara permanen dan semua pemain akan kembali ke beranda.'
+            );
+            if (!confirmed) return;
+
+            setLoading(true, 'Menutup room...');
+            try {
+                const codeToDelete = currentRoomCode;
+                unsubscribeRoom();
+                await deleteDoc(getRoomDocRef(codeToDelete));
+                resetLocalState();
+                switchView('home');
+                showToast('Room berhasil ditutup.', 'info');
+            } catch (err) {
+                console.error(err);
+                showToast('Gagal menutup room.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // Render Host Dashboard
+        function renderHostView(data) {
+            document.getElementById('host-room-code').textContent = data.roomCode;
+
+            const lobbyPanel = document.getElementById('host-lobby-panel');
+            const modPanel = document.getElementById('host-moderator-panel');
+
+            const players = Object.values(data.players || {}).sort((a, b) => a.joinedAt - b.joinedAt);
+            const roleConfig = data.roleConfig || {};
+
+            if (data.status === 'lobby') {
+                lobbyPanel.classList.remove('hidden');
+                lobbyPanel.classList.add('flex');
+                modPanel.classList.add('hidden');
+                modPanel.classList.remove('flex');
+
+                // Hitung total role
+                let totalRoles = 0;
+                ROLE_ORDER.forEach(r => totalRoles += (roleConfig[r] || 0));
+
+                const badge = document.getElementById('host-role-count-badge');
+                badge.textContent = `${totalRoles} Role / ${players.length} Pemain`;
+
+                const alertBox = document.getElementById('host-validation-alert');
+                const alertText = document.getElementById('host-validation-text');
+                const startBtn = document.getElementById('btn-start-game');
+
+                if (players.length === 0) {
+                    alertBox.className = 'mb-4 p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 bg-midnight-800/80 border border-midnight-600 text-slate-300';
+                    alertText.textContent = 'Bagikan Kode Room di atas kepada para pemain agar mereka bisa bergabung.';
+                    startBtn.disabled = true;
+                    badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-midnight-800 text-slate-300 border border-midnight-700';
+                } else if (totalRoles !== players.length) {
+                    const diff = players.length - totalRoles;
+                    alertBox.className = 'mb-4 p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/30 text-amber-200';
+                    alertText.textContent = diff > 0
+                        ? `Kurang ${diff} role lagi agar sesuai dengan ${players.length} pemain.`
+                        : `Kelebihan ${Math.abs(diff)} role dari ${players.length} pemain.`;
+                    startBtn.disabled = true;
+                    badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                } else {
+                    alertBox.className = 'mb-4 p-3 rounded-xl text-xs font-medium flex items-start gap-2.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300';
+                    alertText.textContent = `Sempurna! ${totalRoles} role siap dibagikan ke ${players.length} pemain.`;
+                    startBtn.disabled = false;
+                    badge.className = 'px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                }
+
+                // Render daftar konfigurasi role
+                const rolesListEl = document.getElementById('host-roles-list');
+                rolesListEl.innerHTML = '';
+                ROLE_ORDER.forEach(roleId => {
+                    const r = ROLES_DATA[roleId];
+                    const count = roleConfig[roleId] || 0;
+                    const row = document.createElement('div');
+                    row.className = `flex items-center justify-between gap-2 p-2.5 rounded-2xl border transition ${count > 0 ? 'bg-midnight-800/90 border-midnight-600' : 'bg-midnight-950/60 border-midnight-800 opacity-75'}`;
+                    row.innerHTML = `
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-2xl shrink-0 w-9 h-9 rounded-xl bg-midnight-900 flex items-center justify-center">${r.icon}</span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-white truncate">${r.name} <span class="text-xs font-normal text-slate-400">(${r.subName})</span></p>
+                                <p class="text-[11px] text-slate-400">${r.team}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button data-role="${roleId}" data-delta="-1" class="btn-role-delta w-9 h-9 rounded-xl bg-midnight-900 hover:bg-blood-900/80 border border-midnight-700 text-slate-200 font-bold text-lg flex items-center justify-center transition btn-press">−</button>
+                            <span class="w-6 text-center font-mono font-bold text-base ${count > 0 ? 'text-moon-400' : 'text-slate-500'}">${count}</span>
+                            <button data-role="${roleId}" data-delta="1" class="btn-role-delta w-9 h-9 rounded-xl bg-midnight-900 hover:bg-emerald-900/80 border border-midnight-700 text-slate-200 font-bold text-lg flex items-center justify-center transition btn-press">+</button>
+                        </div>
+                    `;
+                    rolesListEl.appendChild(row);
+                });
+
+                rolesListEl.querySelectorAll('.btn-role-delta').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        updateRoleCount(btn.dataset.role, parseInt(btn.dataset.delta, 10));
+                    });
+                });
+
+                // Render daftar pemain di lobby
+                document.getElementById('host-players-count').textContent = players.length;
+                const playersListEl = document.getElementById('host-players-list');
+                playersListEl.innerHTML = '';
+
+                if (players.length === 0) {
+                    playersListEl.innerHTML = `<p class="text-center text-xs text-slate-500 py-4">Belum ada pemain yang masuk...</p>`;
+                } else {
+                    players.forEach(p => {
+                        const item = document.createElement('div');
+                        item.className = 'flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-midnight-950/80 border border-midnight-700/70';
+                        item.innerHTML = `
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                                <span class="text-sm font-medium text-white truncate">${escapeHtml(p.name)}</span>
+                            </div>
+                            <button class="btn-kick text-xs text-slate-400 hover:text-blood-500 px-2.5 py-1 rounded-lg bg-midnight-800/80 transition">
+                                Kick
+                            </button>
+                        `;
+                        item.querySelector('.btn-kick').addEventListener('click', () => kickPlayer(p.id, p.name));
+                        playersListEl.appendChild(item);
+                    });
+                }
+
+            } else {
+                // Status 'picking' -> Panel Moderator
+                lobbyPanel.classList.add('hidden');
+                lobbyPanel.classList.remove('flex');
+                modPanel.classList.remove('hidden');
+                modPanel.classList.add('flex');
+
+                const cards = data.cards || [];
+                const claimedCount = cards.filter(c => c.claimedBy !== null).length;
+                document.getElementById('host-pick-progress').textContent =
+                    `${claimedCount} dari ${players.length} pemain telah membuka kartunya`;
+
+                document.getElementById('reveal-all-icon').textContent = hostRevealAll ? '🙈' : '👁️';
+                document.getElementById('reveal-all-text').textContent = hostRevealAll ? 'Sembunyikan Peran' : 'Tampilkan Peran';
+
+                const modListEl = document.getElementById('host-moderator-list');
+                modListEl.innerHTML = '';
+
+                players.forEach(p => {
+                    const card = cards.find(c => c.claimedBy === p.id);
+                    const hasPicked = Boolean(card);
+                    const roleInfo = hasPicked ? ROLES_DATA[card.roleId] : null;
+
+                    const row = document.createElement('div');
+                    row.className = 'flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-midnight-950/90 border border-midnight-700/80';
+                    row.innerHTML = `
+                        <div class="flex items-center gap-3 min-w-0">
+                            <span class="w-9 h-9 rounded-full flex items-center justify-center text-base shrink-0 ${hasPicked ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-midnight-800 text-slate-400 border border-midnight-700'}">
+                                ${hasPicked ? '✓' : '⏳'}
+                            </span>
+                            <div class="min-w-0">
+                                <p class="text-sm font-semibold text-white truncate">${escapeHtml(p.name)}</p>
+                                <p class="text-[11px] ${hasPicked ? 'text-emerald-400' : 'text-amber-400'}">
+                                    ${hasPicked ? 'Sudah membuka kartu' : 'Belum memilih kartu'}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            ${hasPicked
+                                ? (hostRevealAll
+                                    ? `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-midnight-800 border border-midnight-600 text-xs font-bold text-white"><span>${roleInfo.icon}</span><span>${roleInfo.name}</span></span>`
+                                    : `<span class="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-midnight-900 border border-midnight-700 text-xs text-slate-500">••••••</span>`
+                                  )
+                                : `<span class="text-xs text-slate-600">—</span>`
+                            }
+                        </div>
+                    `;
+                    modListEl.appendChild(row);
+                });
+            }
+        }
+
+        // ============================================================
+        // 6. LOGIKA PEMAIN (JOIN, LOBBY, PICK CARD TRANSAKSI, ANTI-INTIP)
+        // ============================================================
+        async function handleJoinRoom(e) {
+            e.preventDefault();
+            if (!currentUser) {
+                showToast('Koneksi belum siap, tunggu sebentar...', 'warning');
+                return;
+            }
+
+            const codeInput = document.getElementById('input-room-code').value.trim().toUpperCase();
+            const nameInput = document.getElementById('input-player-name').value.trim();
+
+            if (!codeInput || codeInput.length < 4) {
+                showToast('Masukkan Kode Room yang valid!', 'warning');
+                return;
+            }
+            if (!nameInput) {
+                showToast('Masukkan nama panggilanmu!', 'warning');
+                return;
+            }
+
+            setLoading(true, 'Masuk ke room...');
+            try {
+                const roomRef = getRoomDocRef(codeInput);
+                const snap = await getDoc(roomRef);
+
+                if (!snap.exists()) {
+                    showToast(`Room "${codeInput}" tidak ditemukan!`, 'error');
+                    return;
+                }
+
+                const data = snap.data();
+                const existingPlayer = data.players?.[currentUser.uid];
+
+                // Cegah pemain baru masuk saat game sudah dimulai (kecuali reconnect)
+                if (data.status !== 'lobby' && !existingPlayer) {
+                    showToast('Permainan sudah dimulai! Tidak bisa bergabung sekarang.', 'warning');
+                    return;
+                }
+
+                if (!existingPlayer) {
+                    await updateDoc(roomRef, {
+                        [`players.${currentUser.uid}`]: {
+                            id: currentUser.uid,
+                            name: nameInput,
+                            joinedAt: Date.now(),
+                            claimedCardIndex: null
+                        }
+                    });
+                }
+
+                currentRoomCode = codeInput;
+                currentRole = 'player';
+                currentPlayerName = nameInput;
+                myCardFlipped = true;
+
+                subscribeToRoom(codeInput);
+                switchView('player');
+                showToast(`Berhasil bergabung ke room ${codeInput}!`, 'success');
+            } catch (err) {
+                console.error('Join room error:', err);
+                showToast('Gagal bergabung ke room.', 'error');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        // Klaim kartu menggunakan Firestore Transaction (mencegah race condition)
+        async function claimCard(cardIndex) {
+            if (isLocalMode) {
+                if (!currentRoomData) return;
+                const cards = [...(currentRoomData.cards || [])];
+                const targetCard = cards[cardIndex];
+                if (!targetCard || targetCard.claimedBy !== null) {
+                    showToast('Yah, kartu itu sudah diambil! Pilih kartu lain.', 'warning');
+                    return;
+                }
+                const uid = currentUser ? currentUser.uid : 'demo-player';
+                cards[cardIndex] = {
+                    ...targetCard,
+                    claimedBy: uid,
+                    claimedByName: currentPlayerName || 'Kamu (Demo)'
+                };
+                currentRoomData = {
+                    ...currentRoomData,
+                    cards,
+                    players: {
+                        ...currentRoomData.players,
+                        [uid]: {
+                            ...currentRoomData.players[uid],
+                            claimedCardIndex: cardIndex
+                        }
+                    }
+                };
+                myCardFlipped = true;
+                renderPlayerView(currentRoomData);
+                return;
+            }
+
+            if (!currentUser || !currentRoomCode) return;
+            const roomRef = getRoomDocRef(currentRoomCode);
+
+            setLoading(true, 'Membuka kartu...');
+            try {
+                await runTransaction(db, async (transaction) => {
+                    const snap = await transaction.get(roomRef);
+                    if (!snap.exists()) throw new Error('ROOM_DELETED');
+
+                    const data = snap.data();
+                    if (data.status !== 'picking') throw new Error('NOT_PICKING');
+
+                    const cards = [...(data.cards || [])];
+                    const alreadyClaimed = cards.find(c => c.claimedBy === currentUser.uid);
+                    if (alreadyClaimed) throw new Error('ALREADY_PICKED');
+
+                    const targetCard = cards[cardIndex];
+                    if (!targetCard) throw new Error('INVALID_CARD');
+                    if (targetCard.claimedBy !== null) throw new Error('CARD_TAKEN');
+
+                    // Tandai kartu sebagai milik pemain ini
+                    cards[cardIndex] = {
+                        ...targetCard,
+                        claimedBy: currentUser.uid,
+                        claimedByName: currentPlayerName || data.players?.[currentUser.uid]?.name || 'Pemain'
+                    };
+
+                    transaction.update(roomRef, {
+                        cards,
+                        [`players.${currentUser.uid}.claimedCardIndex`]: cardIndex
+                    });
+                });
+
+                myCardFlipped = true;
+            } catch (err) {
+                if (err.message === 'CARD_TAKEN') {
+                    showToast('Yah, kartu itu barusan diambil pemain lain! Pilih kartu lain.', 'warning');
+                } else if (err.message === 'ALREADY_PICKED') {
+                    showToast('Kamu sudah mengambil kartu.', 'info');
+                } else {
+                    console.error(err);
+                    showToast('Gagal mengambil kartu. Coba lagi.', 'error');
+                }
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function renderPlayerView(data) {
+            document.getElementById('player-room-code').textContent = data.roomCode;
+            const myUid = currentUser ? currentUser.uid : 'demo-player';
+            const myPlayerData = data.players?.[myUid];
+
+            // Jika pemain di-kick oleh host
+            if (!myPlayerData) {
+                unsubscribeRoom();
+                resetLocalState();
+                switchView('home');
+                showToast('Kamu telah dikeluarkan dari room oleh Host.', 'warning');
+                return;
+            }
+
+            document.getElementById('player-display-name').textContent = myPlayerData.name;
+
+            const lobbyPanel = document.getElementById('player-lobby-panel');
+            const pickingPanel = document.getElementById('player-picking-panel');
+            const rolePanel = document.getElementById('player-role-panel');
+
+            const hideAllSub = () => {
+                [lobbyPanel, pickingPanel, rolePanel].forEach(el => {
+                    el.classList.add('hidden');
+                    el.classList.remove('flex');
+                });
+            };
+
+            if (data.status === 'lobby') {
+                hideAllSub();
+                lobbyPanel.classList.remove('hidden');
+                lobbyPanel.classList.add('flex');
+
+                const players = Object.values(data.players || {}).sort((a, b) => a.joinedAt - b.joinedAt);
+                document.getElementById('player-lobby-count').textContent = players.length;
+
+                const listEl = document.getElementById('player-lobby-list');
+                listEl.innerHTML = '';
+                players.forEach(p => {
+                    const isMe = p.id === myUid;
+                    const div = document.createElement('div');
+                    div.className = `px-3 py-2.5 rounded-xl border text-xs font-medium truncate flex items-center gap-2 ${isMe ? 'bg-moon-400/15 border-moon-400/50 text-moon-400' : 'bg-midnight-950/70 border-midnight-700/70 text-slate-200'}`;
+                    div.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${isMe ? 'bg-moon-400' : 'bg-emerald-400'} shrink-0"></span><span class="truncate">${escapeHtml(p.name)}${isMe ? ' (Kamu)' : ''}</span>`;
+                    listEl.appendChild(div);
+                });
+                return;
+            }
+
+            // Status 'picking'
+            const cards = data.cards || [];
+            const myCard = cards.find(c => c.claimedBy === myUid);
+
+            if (!myCard) {
+                // Tampilkan Grid Pilih Kartu
+                hideAllSub();
+                pickingPanel.classList.remove('hidden');
+                pickingPanel.classList.add('flex');
+
+                const gridEl = document.getElementById('player-cards-grid');
+                gridEl.innerHTML = '';
+
+                cards.forEach((card, idx) => {
+                    const isTaken = card.claimedBy !== null;
+                    const cardBtn = document.createElement('button');
+                    cardBtn.type = 'button';
+                    cardBtn.disabled = isTaken;
+
+                    if (isTaken) {
+                        cardBtn.className = 'relative aspect-[3/4] rounded-2xl bg-midnight-950/60 border border-midnight-800 flex flex-col items-center justify-center p-3 text-center opacity-50 cursor-not-allowed transition';
+                        cardBtn.innerHTML = `
+                            <span class="text-2xl mb-1.5 grayscale">🔒</span>
+                            <span class="text-[11px] font-semibold text-slate-500">Diambil</span>
+                            <span class="text-[10px] text-slate-600 truncate w-full mt-0.5">${escapeHtml(card.claimedByName || '')}</span>
+                        `;
+                    } else {
+                        cardBtn.className = 'relative aspect-[3/4] rounded-2xl bg-gradient-to-br from-midnight-800 via-midnight-900 to-midnight-950 border-2 border-moon-400/40 hover:border-moon-400 shadow-lg hover:shadow-moon-400/15 flex flex-col items-center justify-center p-3 text-center transition transform hover:-translate-y-1 btn-press';
+                        cardBtn.innerHTML = `
+                            <div class="w-12 h-12 rounded-full bg-midnight-800/90 border border-moon-400/30 flex items-center justify-center text-2xl mb-2 shadow-inner">🌙</div>
+                            <span class="font-serif text-xs font-bold text-moon-400 tracking-wider">KARTU #${idx + 1}</span>
+                            <span class="text-[10px] text-slate-400 mt-1">Ketuk untuk pilih</span>
+                        `;
+                        cardBtn.addEventListener('click', () => claimCard(idx));
+                    }
+
+                    gridEl.appendChild(cardBtn);
+                });
+            } else {
+                // Tampilkan Kartu Role Milik Pemain (dengan 3D Flip Anti-Intip)
+                hideAllSub();
+                rolePanel.classList.remove('hidden');
+                rolePanel.classList.add('flex');
+
+                const role = ROLES_DATA[myCard.roleId];
+                document.getElementById('role-icon-box').textContent = role.icon;
+                document.getElementById('role-name-text').textContent = role.name;
+                document.getElementById('role-desc-text').textContent = role.desc;
+
+                const teamBadge = document.getElementById('role-team-badge');
+                teamBadge.textContent = `Tim ${role.team}`;
+                teamBadge.className = `px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider ${role.teamBadgeClass}`;
+
+                const cardFront = document.getElementById('role-card-front');
+                cardFront.className = `backface-hidden rotate-y-180 absolute inset-0 rounded-3xl bg-gradient-to-b from-midnight-800 to-midnight-950 border-2 shadow-2xl flex flex-col items-center justify-between p-6 text-center ${role.cardBorderClass}`;
+
+                updateMyCardFlipUI();
+            }
+        }
+
+        function updateMyCardFlipUI() {
+            const inner = document.getElementById('my-role-card-inner');
+            const toggleIcon = document.getElementById('toggle-my-role-icon');
+            const toggleText = document.getElementById('toggle-my-role-text');
+
+            if (myCardFlipped) {
+                inner.classList.add('rotate-y-180');
+                toggleIcon.textContent = '🙈';
+                toggleText.textContent = 'Tutup / Sembunyikan Role';
+            } else {
+                inner.classList.remove('rotate-y-180');
+                toggleIcon.textContent = '👁️';
+                toggleText.textContent = 'Lihat Role Saya';
+            }
+        }
+
+        // ============================================================
+        // 7. REAL-TIME SUBSCRIPTION & CLEANUP
+        // ============================================================
+        function subscribeToRoom(roomCode) {
+            unsubscribeRoom();
+            const roomRef = getRoomDocRef(roomCode);
+
+            roomUnsubscribe = onSnapshot(roomRef, (snapshot) => {
+                if (!snapshot.exists()) {
+                    // Room ditutup oleh host
+                    unsubscribeRoom();
+                    resetLocalState();
+                    switchView('home');
+                    showToast('Room telah ditutup oleh Host.', 'info');
+                    return;
+                }
+
+                currentRoomData = snapshot.data();
+                if (currentRole === 'host') {
+                    renderHostView(currentRoomData);
+                } else if (currentRole === 'player') {
+                    renderPlayerView(currentRoomData);
+                }
+            }, (error) => {
+                console.error('Snapshot error:', error);
+                showToast('Koneksi real-time terganggu.', 'error');
+            });
+        }
+
+        function unsubscribeRoom() {
+            if (roomUnsubscribe) {
+                roomUnsubscribe();
+                roomUnsubscribe = null;
+            }
+        }
+
+        function resetLocalState() {
+            currentRoomCode = null;
+            currentRole = null;
+            currentRoomData = null;
+            hostRevealAll = false;
+            myCardFlipped = true;
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        // ============================================================
+        // 8. EVENT LISTENERS
+        // ============================================================
+        document.getElementById('btn-create-room').addEventListener('click', handleCreateRoom);
+        document.getElementById('form-join-room').addEventListener('submit', handleJoinRoom);
+
+        // Mode Demo: langsung test UI Pemain (pilih kartu & flip 3D) tanpa butuh 2 device
+        document.getElementById('btn-demo-player').addEventListener('click', () => {
+            isLocalMode = true;
+            const myUid = currentUser ? currentUser.uid : 'demo-player';
+            currentRoomCode = 'DEMO1';
+            currentRole = 'player';
+            currentPlayerName = 'Kamu (Demo)';
+            myCardFlipped = true;
+
+            const demoRoles = shuffleArray(['werewolf', 'seer', 'doctor', 'villager', 'hunter', 'witch']);
+            const demoCards = demoRoles.map((roleId, idx) => ({
+                index: idx,
+                roleId,
+                claimedBy: idx === 1 ? 'bot-budi' : null,
+                claimedByName: idx === 1 ? 'Budi' : null
+            }));
+
+            currentRoomData = {
+                roomCode: 'DEMO1',
+                hostId: 'demo-host',
+                status: 'picking',
+                roleConfig: {},
+                players: {
+                    [myUid]: { id: myUid, name: 'Kamu (Demo)', joinedAt: Date.now() - 4000, claimedCardIndex: null },
+                    'bot-budi': { id: 'bot-budi', name: 'Budi', joinedAt: Date.now() - 3000, claimedCardIndex: 1 },
+                    'bot-siti': { id: 'bot-siti', name: 'Siti', joinedAt: Date.now() - 2000, claimedCardIndex: null },
+                    'bot-andi': { id: 'bot-andi', name: 'Andi', joinedAt: Date.now() - 1000, claimedCardIndex: null }
+                },
+                cards: demoCards
+            };
+
+            switchView('player');
+            renderPlayerView(currentRoomData);
+            showToast('Mode Demo aktif! Silakan ketuk salah satu kartu tertutup.', 'info');
+        });
+
+        document.getElementById('btn-copy-code').addEventListener('click', () => {
+            if (currentRoomCode) copyToClipboard(currentRoomCode);
+        });
+
+        document.getElementById('btn-start-game').addEventListener('click', handleStartGame);
+        document.getElementById('btn-reroll-game').addEventListener('click', handleRerollGame);
+        document.getElementById('btn-reset-room').addEventListener('click', handleResetOrCloseRoom);
+
+        document.getElementById('btn-toggle-reveal-all').addEventListener('click', () => {
+            hostRevealAll = !hostRevealAll;
+            if (currentRoomData) renderHostView(currentRoomData);
+        });
+
+        document.getElementById('btn-host-leave').addEventListener('click', async () => {
+            const ok = await showConfirm('Keluar dari Room', 'Kembali ke beranda? Room tetap aktif kecuali kamu menutupnya.');
+            if (!ok) return;
+            unsubscribeRoom();
+            resetLocalState();
+            switchView('home');
+        });
+
+        document.getElementById('btn-player-leave').addEventListener('click', async () => {
+            const ok = await showConfirm('Keluar dari Room', 'Kamu yakin ingin keluar dari room ini?');
+            if (!ok) return;
+
+            try {
+                if (currentRoomCode && currentUser && currentRoomData?.status === 'lobby') {
+                    const updatedPlayers = { ...(currentRoomData.players || {}) };
+                    delete updatedPlayers[currentUser.uid];
+                    await updateDoc(getRoomDocRef(currentRoomCode), { players: updatedPlayers });
+                }
+            } catch (e) {
+                console.error(e);
+            }
+            unsubscribeRoom();
+            resetLocalState();
+            switchView('home');
+        });
+
+        // Toggle Flip Kartu Anti-Intip Pemain
+        document.getElementById('btn-toggle-my-role').addEventListener('click', () => {
+            myCardFlipped = !myCardFlipped;
+            updateMyCardFlipUI();
+        });
+        document.getElementById('my-role-card-wrapper').addEventListener('click', () => {
+            myCardFlipped = !myCardFlipped;
+            updateMyCardFlipUI();
+        });
+
+        // Auto-uppercase input kode room
+        document.getElementById('input-room-code').addEventListener('input', (e) => {
+            e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        });
+
+        // Mulai Autentikasi saat halaman dimuat
+        window.addEventListener('load', initAuth);
+    </script>
+</body>
+</html>
